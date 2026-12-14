@@ -17,7 +17,7 @@
       lens('16 mm 1.1"', 16, 17.6, 100), lens('25 mm 1.1"', 25, 17.6, 150), lens('35 mm 1.1"', 35, 17.6, 200)
     ],
     req: { fovW: 100, fovH: 80, margin: 0, wdMin: 250, wdMax: 350, mmpx: 0, fnum: 4, cocPx: 2, lambda: 550, speed: 0, exposure: 1000 },
-    sel: null
+    cam: '', sel: null
   };
   const clone = o => JSON.parse(JSON.stringify(o));
   const $ = id => document.getElementById(id);
@@ -49,55 +49,81 @@
   const PX = { sw: 'w', sh: 'h' }; // กรอกขนาดเซนเซอร์ → คำนวณจำนวนพิกเซลกลับให้
 
   const reqValid = q => q.fovW > 0 && q.fovH > 0 && q.wdMin > 0 && q.wdMax > 0 && q.fnum > 0 && q.margin > -100;
-  const BADGE = { ok: 'ผ่าน', warn: 'ใส่ tube', fail: 'ไม่ผ่าน' };
-  let ranked = [];
+  const BADGE = { ok: 'ใช้ได้', warn: 'ใส่ tube', fail: 'ไม่ผ่าน' };
+  let ranked = [], showAll = false;
 
   function update() {
     localStorage.setItem(KEY, JSON.stringify(state));
+    if (!state.cams.some(c => c.name === state.cam)) state.cam = '';
     ranked = reqValid(state.req) ? Optics.rank(state.cams, state.lenses, state.req) : [];
+    if (state.cam) ranked = ranked.filter(r => r.cam.name === state.cam);
     const sel = state.sel && ranked.find(r => r.ci === state.sel[0] && r.li === state.sel[1]);
     const cur = sel || ranked[0];
     view.set(cur || null);
+    renderAnswer(cur);
     renderResult(cur);
     renderRank(cur);
   }
 
-  function renderResult(r) {
+  function renderCamPick() {
+    $('camPick').innerHTML = '<option value="">ให้โปรแกรมเลือกให้</option>' +
+      state.cams.map(c => `<option value="${esc(c.name)}">${esc(c.name)} (${c.w}×${c.h})</option>`).join('');
+    $('camPick').value = state.cam;
+    if ($('camPick').selectedIndex < 0) $('camPick').value = '';
+  }
+
+  function renderAnswer(r) {
     if (!r) {
-      $('result').innerHTML = '<p class="empty">กรอก FOV, WD และ f/# ให้มากกว่า 0 และมีกล้องกับเลนส์อย่างน้อยอย่างละ 1 แถว</p>';
-      $('verdict').innerHTML = '';
+      $('answer').innerHTML = '<p class="empty">กรอกพื้นที่ที่ต้องการเห็นและระยะติดตั้งให้มากกว่า 0 (และมีกล้องกับเลนส์อย่างน้อยอย่างละ 1 รายการ)</p>';
+      $('peek').textContent = 'กรอกข้อมูลให้ครบ';
       return;
     }
+    const tile = (k, v) => `<div><small>${k}</small><b>${v}</b></div>`;
+    const title = r.status === 'fail' ? 'ยังไม่มีคู่ที่ผ่าน ตัวที่ใกล้ที่สุดคือ' : r === ranked[0] ? 'แนะนำ' : 'ที่เลือกอยู่';
+    $('answer').className = 'panel answer ' + r.status;
+    $('answer').innerHTML =
+      `<p class="lead"><span class="badge ${r.status}">${BADGE[r.status]}</span> ${title}</p>` +
+      `<h3>กล้อง ${esc(r.cam.name)}<br>เลนส์ ${esc(r.lens.name)}</h3>` +
+      '<div class="tiles">' +
+      tile('ติดตั้งห่างชิ้นงาน (WD)', r.wd.toFixed(0) + ' mm') +
+      tile('มองเห็นจริง', `${r.fovW.toFixed(1)} × ${r.fovH.toFixed(1)} mm`) +
+      tile('ความละเอียด', r.mmpx.toFixed(3) + ' mm/px') +
+      tile('มุมมอง กว้าง / สูง', `${r.aovH.toFixed(1)}° / ${r.aovV.toFixed(1)}°`) +
+      '</div>' +
+      r.problems.map(p => `<p class="msg fail">✕ ${esc(p)}</p>`).join('') +
+      r.warnings.map(p => `<p class="msg warn">! ${esc(p)}</p>`).join('') +
+      (state.sel && r !== ranked[0] ? '<button id="best">กลับไปตัวที่แนะนำ</button>' : '');
+    $('peek').innerHTML = `<span class="badge ${r.status}">${BADGE[r.status]}</span> ${esc(r.lens.name)} · WD ${r.wd.toFixed(0)} mm <u>ดูคำตอบ</u>`;
+  }
+
+  function renderResult(r) {
+    if (!r) { $('result').innerHTML = ''; return; }
     const q = state.req;
-    $('verdict').innerHTML =
-      `<span class="badge ${r.status}">${BADGE[r.status]}</span> <b>${esc(r.cam.name)} + ${esc(r.lens.name)}</b>` +
-      `<span class="hint">ทางยาวโฟกัสในอุดมคติ ${r.focalIdealMin.toFixed(1)}–${r.focalIdealMax.toFixed(1)} mm สำหรับ WD ${Math.min(q.wdMin, q.wdMax)}–${Math.max(q.wdMin, q.wdMax)} mm</span>` +
-      r.problems.map(p => `<span class="msg fail">✕ ${esc(p)}</span>`).join('') +
-      r.warnings.map(p => `<span class="msg warn">! ${esc(p)}</span>`).join('');
     const item = (k, v, note) => `<div class="metric"><dt>${k}</dt><dd>${v}</dd>${note ? `<small>${note}</small>` : ''}</div>`;
     $('result').innerHTML = '<dl>' +
-      item('WD', r.wd.toFixed(1) + ' mm', 'WD ที่ได้ FOV พอดี ' + r.wdExact.toFixed(1)) +
-      item('FOV (W × H)', r.fovW.toFixed(1) + ' × ' + r.fovH.toFixed(1) + ' mm', 'ทแยง ' + r.fovD.toFixed(1) + ' mm') +
-      item('mm/px', r.mmpx.toFixed(4), (1 / r.mmpx).toFixed(1) + ' px/mm') +
+      item('ทางยาวโฟกัสที่เหมาะ', `${r.focalIdealMin.toFixed(1)}–${r.focalIdealMax.toFixed(1)} mm`, '') +
+      item('WD ที่ได้พื้นที่พอดี', r.wdExact.toFixed(1) + ' mm', '') +
+      item('FOV ทแยง', r.fovD.toFixed(1) + ' mm', (1 / r.mmpx).toFixed(1) + ' px/mm') +
       item('Angle of view H / V / D', `${r.aovH.toFixed(1)}° / ${r.aovV.toFixed(1)}° / ${r.aovD.toFixed(1)}°`, `ที่ระยะอนันต์ H ${r.aovInfH.toFixed(1)}° V ${r.aovInfV.toFixed(1)}°`) +
       item('กำลังขยาย (PMAG)', r.m.toFixed(4) + '×', '') +
       item('Sensor', `${r.s.w.toFixed(2)} × ${r.s.h.toFixed(2)} mm`, `ทแยง ${r.s.diag.toFixed(2)} mm · ${r.s.mp.toFixed(1)} MP`) +
-      item('DOF โดยประมาณ', r.dof.toFixed(2) + ' mm', `f/${state.req.fnum}, CoC ${state.req.cocPx} px`) +
+      item('DOF โดยประมาณ', r.dof.toFixed(2) + ' mm', `f/${q.fnum}, CoC ${q.cocPx} px`) +
       item('Airy disk', r.airyUm.toFixed(1) + ' µm', r.airyPx.toFixed(1) + ' px') +
       (r.maxExpUs ? item('Exposure สูงสุด (เบลอ 1 px)', r.maxExpUs.toFixed(0) + ' µs', 'เบลอตอนนี้ ' + r.blurPx.toFixed(1) + ' px') : '') +
       '</dl>';
   }
 
   function renderRank(cur) {
-    const only = $('onlyOk').checked;
-    const list = ranked.filter(r => !only || r.status !== 'fail');
-    $('count').textContent = `ใช้ได้ ${ranked.filter(r => r.status !== 'fail').length} จาก ${ranked.length} คู่`;
-    $('rank').innerHTML = !list.length ? '<tbody><tr><td class="empty">ไม่มีคู่ที่ผ่าน — ลองขยายช่วง WD, ลด mm/px ที่ต้องการ หรือเพิ่มกล้อง/เลนส์</td></tr></tbody>' :
-      '<thead><tr><th>ผล</th><th>กล้อง</th><th>เลนส์</th><th>WD mm</th><th>FOV mm</th><th>mm/px</th><th>มุม H°</th><th>FOV เกิน</th></tr></thead><tbody>' +
-      list.slice(0, 40).map(r => `<tr tabindex="0" data-ci="${r.ci}" data-li="${r.li}" class="${cur && r.ci === cur.ci && r.li === cur.li ? 'on' : ''}">` +
-        `<td><span class="badge ${r.status}">${BADGE[r.status]}</span></td><td>${esc(r.cam.name)}</td><td>${esc(r.lens.name)}</td>` +
-        `<td>${r.wd.toFixed(0)}</td><td>${r.fovW.toFixed(1)} × ${r.fovH.toFixed(1)}</td><td>${r.mmpx.toFixed(4)}</td><td>${r.aovH.toFixed(1)}</td>` +
-        `<td>${r.covers ? '+' + ((r.excess - 1) * 100).toFixed(0) + '%' : '—'}</td></tr>`).join('') + '</tbody>';
+    const usable = ranked.filter(r => r.status !== 'fail');
+    const list = (usable.length ? usable : ranked).slice(0, showAll ? 40 : 4);
+    $('count').textContent = `ใช้ได้ ${usable.length} จาก ${ranked.length} คู่`;
+    $('rank').innerHTML = list.map(r =>
+      `<button class="pick${cur === r ? ' on' : ''}" data-ci="${r.ci}" data-li="${r.li}" aria-pressed="${cur === r}">` +
+      `<span class="badge ${r.status}">${BADGE[r.status]}</span><b>${esc(r.cam.name)} + ${esc(r.lens.name)}</b>` +
+      `<small>WD ${r.wd.toFixed(0)} mm · เห็น ${r.fovW.toFixed(0)} × ${r.fovH.toFixed(0)} mm · ${r.mmpx.toFixed(3)} mm/px</small></button>`).join('');
+    const total = Math.min(40, (usable.length || ranked.length));
+    $('more').hidden = total <= 4;
+    $('more').textContent = showAll ? 'ย่อรายการ' : `ดูเพิ่ม (${total - 4})`;
   }
 
   /* CSV: แยกชนิดจากหัวตาราง (pixel_um = กล้อง, focal_mm = เลนส์) */
@@ -130,7 +156,7 @@
     }))).filter(o => kind === 'cams' ? o.w > 0 && o.h > 0 && o.p > 0 : o.f > 0);
     if (!data.length) throw new Error('ไม่พบแถวข้อมูลที่ใช้ได้');
     state[kind] = data; state.sel = null;
-    renderTable(kind); update();
+    renderTable(kind); renderCamPick(); update();
     return `นำเข้า${kind === 'cams' ? 'กล้อง' : 'เลนส์'} ${data.length} รายการ`;
   }
   function exportCSV(kind) {
@@ -142,11 +168,17 @@
     a.click(); URL.revokeObjectURL(a.href);
   }
 
-  function fillReq() { document.querySelectorAll('[data-req]').forEach(el => el.value = state.req[el.dataset.req]); }
+  // จุดเล็กสุดที่ต้องเห็น = 3 พิกเซล → เก็บเป็น mm/px สูงสุด
+  function fillReq() {
+    document.querySelectorAll('[data-req]').forEach(el => el.value = state.req[el.dataset.req]);
+    $('defect').value = state.req.mmpx > 0 ? +(state.req.mmpx * 3).toFixed(3) : '';
+  }
 
   document.addEventListener('input', e => {
     const d = e.target.dataset;
-    if (d.req) state.req[d.req] = Number(e.target.value) || 0;
+    if (e.target.id === 'camPick') { state.cam = e.target.value; state.sel = null; }
+    else if (e.target.id === 'defect') { state.req.mmpx = (Number(e.target.value) || 0) / 3; state.sel = null; }
+    else if (d.req) { state.req[d.req] = Number(e.target.value) || 0; state.sel = null; }
     else if (d.kind) {
       const row = state[d.kind][+d.i];
       const val = Number(e.target.value) || 0;
@@ -158,28 +190,33 @@
         if (el === e.target) return;
         if (PX[k]) el.value = mm(row, PX[k]); else if (k === 'w' || k === 'h') el.value = row[k];
       });
+      if (d.k === 'name' || d.k === 'w' || d.k === 'h' || PX[d.k]) renderCamPick();
     } else return;
     update();
   });
-  $('onlyOk').addEventListener('change', update);
+  const answerTop = () => $('answer').scrollIntoView({ behavior: 'smooth', block: 'start' });
   document.addEventListener('click', e => {
-    const t = e.target.closest('button, tr[data-ci]');
+    const t = e.target.closest('button');
     if (!t) return;
-    if (t.matches('tr')) { state.sel = [+t.dataset.ci, +t.dataset.li]; update(); }
-    else if (t.classList.contains('del')) { state[t.dataset.kind].splice(+t.dataset.i, 1); state.sel = null; renderTable(t.dataset.kind); update(); }
-    else if (t.dataset.add) {
-      const k = t.dataset.add;
-      state[k].push(k === 'cams' ? cam('กล้องใหม่', 2448, 2048, 3.45) : lens('เลนส์ใหม่', 16, 11.1, 100));
-      renderTable(k); update();
+    const d = t.dataset;
+    if (t.classList.contains('pick')) { state.sel = [+d.ci, +d.li]; update(); answerTop(); }
+    else if (t.classList.contains('del')) { state[d.kind].splice(+d.i, 1); state.sel = null; renderTable(d.kind); renderCamPick(); update(); }
+    else if (d.add) {
+      state[d.add].push(d.add === 'cams' ? cam('กล้องใหม่', 2448, 2048, 3.45) : lens('เลนส์ใหม่', 16, 11.1, 100));
+      renderTable(d.add); renderCamPick(); update();
     }
-    else if (t.dataset.export) exportCSV(t.dataset.export);
-    else if (t.dataset.view) view.view(t.dataset.view);
+    else if (d.export) exportCSV(d.export);
+    else if (d.view) view.view(d.view);
+    else if (d.zoom) view.zoomBy(+d.zoom);
+    else if (t.id === 'more') { showAll = !showAll; update(); }
+    else if (t.id === 'peek') answerTop();
     else if (t.id === 'best') { state.sel = null; update(); }
     else if (t.id === 'reset' && confirm('คืนค่าเริ่มต้นทั้งหมด? กล้องและเลนส์ที่กรอกไว้จะหาย')) {
-      state = clone(DEFAULTS); fillReq(); renderTable('cams'); renderTable('lenses'); update();
+      state = clone(DEFAULTS); fillReq(); renderTable('cams'); renderTable('lenses'); renderCamPick(); update();
     }
   });
-  document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.matches('tr[data-ci]')) e.target.click(); });
+  // ซ่อนแถบลัดบนมือถือเมื่อเห็นคำตอบอยู่แล้ว
+  new IntersectionObserver(([x]) => $('peek').classList.toggle('off', x.isIntersecting)).observe($('answer'));
   $('file').addEventListener('change', async e => {
     for (const f of e.target.files) {
       try { $('status').textContent = importCSV(await f.text()); }
@@ -188,5 +225,5 @@
     e.target.value = '';
   });
 
-  fillReq(); renderTable('cams'); renderTable('lenses'); update();
+  fillReq(); renderTable('cams'); renderTable('lenses'); renderCamPick(); update();
 })();

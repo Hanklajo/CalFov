@@ -4,82 +4,89 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>CalFov — คำนวณ FOV กล้องและเลนส์</title>
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css?v=2">
 </head>
 <body>
 <header>
-  <h1>CalFov <span>เลือกกล้องและเลนส์จาก FOV กับ WD</span></h1>
-  <div class="tools">
-    <label class="btn">นำเข้า CSV<input id="file" type="file" accept=".csv" multiple></label>
-    <button id="reset">คืนค่าเริ่มต้น</button>
-    <span id="status" role="status"></span>
-  </div>
+  <h1>CalFov <span>หากล้องและเลนส์ให้พอดีกับงาน</span></h1>
 </header>
 
 <main>
-  <section class="panel req" aria-label="ความต้องการ">
-    <h2>สิ่งที่ต้องการ</h2>
-    <div class="fields">
-      <label>FOV กว้าง (mm)<input type="number" min="0" step="any" data-req="fovW"></label>
-      <label>FOV สูง (mm)<input type="number" min="0" step="any" data-req="fovH"></label>
-      <label>เผื่อขอบ (%)<input type="number" step="any" data-req="margin"></label>
-      <label>mm/px สูงสุด (0 = ไม่จำกัด)<input type="number" min="0" step="any" data-req="mmpx"></label>
-      <label>WD ต่ำสุด (mm)<input type="number" min="0" step="any" data-req="wdMin"></label>
-      <label>WD สูงสุด (mm)<input type="number" min="0" step="any" data-req="wdMax"></label>
-    </div>
-    <p class="hint">ถ้า WD ตายตัว ให้ใส่ค่าต่ำสุดและสูงสุดเท่ากัน</p>
-    <h3>ระยะชัด และชิ้นงานเคลื่อนที่</h3>
-    <div class="fields">
-      <label>f/# รูรับแสง<input type="number" min="0" step="any" data-req="fnum"></label>
-      <label>CoC (px)<input type="number" min="0" step="any" data-req="cocPx"></label>
-      <label>ความยาวคลื่นแสง (nm)<input type="number" min="0" step="any" data-req="lambda"></label>
-      <label>ความเร็วชิ้นงาน (mm/s)<input type="number" min="0" step="any" data-req="speed"></label>
-      <label>Exposure (µs)<input type="number" min="0" step="any" data-req="exposure"></label>
-    </div>
+  <section class="panel req" aria-label="สิ่งที่ต้องการ">
+    <h2><i>1</i> ต้องการมองเห็นพื้นที่ (mm)</h2>
+    <div class="pair"><input type="number" inputmode="decimal" min="0" step="any" data-req="fovW" aria-label="ความกว้างที่ต้องการเห็น mm"><span>×</span><input type="number" inputmode="decimal" min="0" step="any" data-req="fovH" aria-label="ความสูงที่ต้องการเห็น mm"></div>
+    <p class="hint">กว้าง × สูง ของชิ้นงานหรือบริเวณตรวจ</p>
+
+    <h2><i>2</i> ติดตั้งเลนส์ห่างชิ้นงานได้ (mm)</h2>
+    <div class="pair"><input type="number" inputmode="decimal" min="0" step="any" data-req="wdMin" aria-label="ระยะ WD ต่ำสุด mm"><span>ถึง</span><input type="number" inputmode="decimal" min="0" step="any" data-req="wdMax" aria-label="ระยะ WD สูงสุด mm"></div>
+    <p class="hint">WD (working distance) ถ้าระยะตายตัว ใส่เลขเดียวกันทั้งสองช่อง</p>
+
+    <h2><i>3</i> กล้อง</h2>
+    <select id="camPick" aria-label="เลือกกล้อง"></select>
+
+    <h2><i>4</i> จุดเล็กสุดที่ต้องเห็น (mm) <em>ไม่บังคับ</em></h2>
+    <input type="number" inputmode="decimal" min="0" step="any" id="defect" placeholder="เช่น 0.2" aria-label="ขนาดจุดเล็กสุดที่ต้องเห็น mm">
+    <p class="hint">คิดให้จุดนั้นกินอย่างน้อย 3 พิกเซล</p>
+
+    <details>
+      <summary>ตั้งค่าขั้นสูง</summary>
+      <div class="fields">
+        <label>เผื่อขอบ (%)<input type="number" inputmode="decimal" step="any" data-req="margin"></label>
+        <label>f/# รูรับแสง<input type="number" inputmode="decimal" step="any" data-req="fnum"></label>
+        <label>ความเร็วชิ้นงาน (mm/s)<input type="number" inputmode="decimal" step="any" data-req="speed"></label>
+        <label>Exposure (µs)<input type="number" inputmode="decimal" step="any" data-req="exposure"></label>
+        <label>CoC (px)<input type="number" inputmode="decimal" step="any" data-req="cocPx"></label>
+        <label>ความยาวคลื่นแสง (nm)<input type="number" inputmode="decimal" step="any" data-req="lambda"></label>
+      </div>
+    </details>
   </section>
 
-  <section class="stage" aria-label="จำลอง 3D">
-    <div class="verdict" id="verdict"></div>
-    <div class="viewport">
+  <div class="col">
+    <section class="panel answer" id="answer" aria-live="polite"></section>
+
+    <section class="viewport" aria-label="จำลอง 3D">
       <canvas id="canvas" role="img" aria-label="ภาพจำลอง 3D ของกล้อง เลนส์ และพื้นที่มองเห็น"></canvas>
       <div class="views">
         <button data-view="iso">3D</button><button data-view="front">หน้า</button><button data-view="side">ข้าง</button><button data-view="top">บน</button>
+        <button data-zoom="1.25" aria-label="ซูมเข้า">+</button><button data-zoom="0.8" aria-label="ซูมออก">−</button>
       </div>
-      <div class="legend"><span class="k fov">FOV ที่ได้</span><span class="k need">FOV ที่ต้องการ</span><span class="k dof">DOF</span><span>ลากเพื่อหมุน · ล้อเมาส์ซูม</span></div>
-    </div>
-  </section>
+      <div class="legend"><span class="k fov">ที่มองเห็น</span><span class="k need">ที่ต้องการ</span><span class="k dof">ระยะชัด</span><span>ลากเพื่อหมุน</span></div>
+    </section>
 
-  <section class="panel out" aria-label="ผลคำนวณ">
-    <h2>ผลคำนวณ</h2>
-    <div id="result"></div>
-  </section>
+    <section class="panel">
+      <div class="bar"><h2>ตัวเลือกอื่น</h2><span class="hint" id="count"></span></div>
+      <div id="rank"></div>
+      <button id="more" class="full"></button>
+    </section>
 
-  <section class="panel wide">
-    <div class="bar">
-      <h2>คู่กล้อง + เลนส์ที่เหมาะสม</h2>
-      <span class="hint" id="count"></span>
-      <label class="check"><input type="checkbox" id="onlyOk" checked> แสดงเฉพาะที่ใช้ได้</label>
-      <button id="best">เลือกอันดับ 1</button>
-    </div>
-    <p class="hint">เรียงจาก FOV เกินความต้องการน้อยที่สุด (ใช้พิกเซลคุ้มสุด) กดที่แถวเพื่อดูใน 3D อันดับ 1 ไม่ได้แปลว่าคมชัดที่สุด ถ้าต้องการความละเอียดขั้นต่ำให้กรอก mm/px สูงสุด</p>
-    <div class="scroll"><table id="rank"></table></div>
-  </section>
+    <details class="panel">
+      <summary>ค่าคำนวณทั้งหมด</summary>
+      <div id="result"></div>
+      <p class="hint">สูตรเลนส์บาง: f = WD × m / (1 + m), FOV = sensor × (WD − f) / f</p>
+    </details>
+  </div>
 
-  <section class="panel half">
-    <div class="bar"><h2>กล้อง</h2><span class="hint">กรอกเป็นพิกเซล หรือขนาดเซนเซอร์ mm ก็ได้ (ใส่ pixel µm ก่อน)</span><button data-add="cams">เพิ่มกล้อง</button><button data-export="cams">ส่งออก CSV</button></div>
+  <details class="panel wide">
+    <summary>แก้รายการกล้องและเลนส์ของคุณ</summary>
+    <div class="bar"><h2>กล้อง</h2><button data-add="cams">เพิ่มกล้อง</button><button data-export="cams">ส่งออก CSV</button></div>
+    <p class="hint">กรอกเป็นพิกเซล หรือขนาดเซนเซอร์ mm ก็ได้ (ใส่ pixel µm ก่อน) เลื่อนตารางไปด้านข้างเพื่อดูครบ</p>
     <div class="scroll"><table id="cams" class="edit"></table></div>
-  </section>
-
-  <section class="panel half">
     <div class="bar"><h2>เลนส์</h2><button data-add="lenses">เพิ่มเลนส์</button><button data-export="lenses">ส่งออก CSV</button></div>
     <div class="scroll"><table id="lenses" class="edit"></table></div>
-  </section>
+    <div class="bar tools">
+      <label class="btn">นำเข้า CSV<input id="file" type="file" accept=".csv" multiple></label>
+      <button id="reset">คืนค่าเริ่มต้น</button>
+      <span id="status" role="status"></span>
+    </div>
+  </details>
 
-  <p class="note">คำนวณด้วยสูตรเลนส์บาง: f = WD × m / (1 + m), FOV = sensor × (WD − f) / f ค่า WD จริงวัดจากหน้าเลนส์อาจต่างไปตามโครงสร้างเลนส์ และค่ากล้อง/เลนส์ที่ให้มาเป็นตัวอย่าง ตรวจกับ datasheet และทดสอบจริงก่อนสั่งซื้อ</p>
+  <p class="note">ค่ากล้องและเลนส์ที่ให้มาเป็นตัวอย่าง ตรวจกับ datasheet และทดสอบจริงก่อนสั่งซื้อ ค่า WD จริงอาจต่างจากที่คำนวณเล็กน้อยตามโครงสร้างเลนส์</p>
 </main>
 
-<script src="core.js"></script>
-<script src="view3d.js"></script>
-<script src="app.js"></script>
+<button id="peek"></button>
+
+<script src="core.js?v=2"></script>
+<script src="view3d.js?v=2"></script>
+<script src="app.js?v=2"></script>
 </body>
 </html>

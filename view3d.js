@@ -36,21 +36,21 @@
       ctx.strokeStyle = stroke; ctx.lineWidth = width || 1; ctx.stroke();
       ctx.setLineDash([]);
     }
-    function label(p, text, color) {
+    function label(p, text, color, dy) {
       const q = project(p);
       ctx.font = '600 12px "Segoe UI", sans-serif';
       const w = ctx.measureText(text).width + 12;
       const x = Math.min(W - w / 2 - 4, Math.max(w / 2 + 4, q[0]));
-      const y = Math.min(H - 14, Math.max(14, q[1]));
+      const y = Math.min(H - 14, Math.max(14, q[1] + (dy || 0)));
       ctx.fillStyle = 'rgba(10,16,24,.88)';
       ctx.fillRect(x - w / 2, y - 10, w, 20);
       ctx.fillStyle = color; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
       ctx.fillText(text, x, y);
     }
-    function dimension(a, b, tick, text, color) {
+    function dimension(a, b, tick, text, color, dy) {
       line(a, b, color, 1.4);
       [a, b].forEach(p => line([p[0] - tick[0], p[1] - tick[1], p[2] - tick[2]], [p[0] + tick[0], p[1] + tick[1], p[2] + tick[2]], color, 1.4));
-      label([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2], text, color);
+      label([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2], text, color, dy);
     }
 
     const rect = (w, h, z) => [[-w / 2, -h / 2, z], [w / 2, -h / 2, z], [w / 2, h / 2, z], [-w / 2, h / 2, z]];
@@ -126,7 +126,7 @@
       const ex = r.fovW / 2, ey = r.fovH / 2, gap = size * 0.07, t = size * 0.012;
       line([0, 0, wd], [-ex - gap, 0, wd], 'rgba(255,255,255,.25)');
       dimension([-ex - gap, 0, 0], [-ex - gap, 0, wd], [t, 0, 0], 'WD ' + fmt(wd) + ' mm', '#ffffff');
-      dimension([-ex, -ey - gap, 0], [ex, -ey - gap, 0], [0, t, 0], 'FOV W ' + fmt(r.fovW) + ' mm', '#7cc6ff');
+      dimension([-ex, -ey - gap, 0], [ex, -ey - gap, 0], [0, t, 0], 'FOV W ' + fmt(r.fovW) + ' mm', '#7cc6ff', 22); // เลื่อนลง ไม่ให้ทับ FOV H บนจอแคบ
       dimension([ex + gap, -ey, 0], [ex + gap, ey, 0], [t, 0, 0], 'FOV H ' + fmt(r.fovH) + ' mm', '#7cc6ff');
       label([0, 0, wd * 0.72], 'H ' + r.aovH.toFixed(1) + '° · V ' + r.aovV.toFixed(1) + '°', '#7cc6ff');
       label([0, 0, top + size * 0.04], r.cam.name + ' + ' + r.lens.name, '#dbe7f3');
@@ -136,16 +136,17 @@
     canvas.addEventListener('pointermove', e => {
       if (!drag) return;
       yaw += (e.clientX - drag[0]) * 0.008;
-      pitch = Math.max(-0.2, Math.min(Math.PI / 2, pitch + (e.clientY - drag[1]) * 0.008));
+      if (e.pointerType !== 'touch') pitch = Math.max(-0.2, Math.min(Math.PI / 2, pitch + (e.clientY - drag[1]) * 0.008));
       drag = [e.clientX, e.clientY]; draw();
     });
     canvas.addEventListener('pointerup', () => drag = null);
     canvas.addEventListener('pointercancel', () => drag = null);
-    canvas.addEventListener('wheel', e => { e.preventDefault(); zoom = Math.max(0.3, Math.min(8, zoom * Math.exp(-e.deltaY * 0.001))); draw(); }, { passive: false });
+    canvas.addEventListener('wheel', e => { if (!e.ctrlKey) return; e.preventDefault(); zoom = Math.max(0.3, Math.min(8, zoom * Math.exp(-e.deltaY * 0.001))); draw(); }, { passive: false });
     new ResizeObserver(draw).observe(canvas);
 
     return {
       set(r) { data = r; draw(); },
+      zoomBy(k) { zoom = Math.max(0.3, Math.min(8, zoom * k)); draw(); },
       view(name) { [yaw, pitch] = VIEWS[name]; zoom = 1; draw(); }
     };
   }
